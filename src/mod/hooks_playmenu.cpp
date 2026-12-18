@@ -989,7 +989,7 @@ protected:
             v.push_back(std::string("Avoid glitches, ") + uiGlitchName(m_glitch) + ": " + describeGlitch(m_glitch));
         if (!m_secSolve) v.push_back(std::string("No section search: ") + describeSecSolve(false));
         if (m_minPress)
-            v.push_back("Minimize button presses: counts fresh button-down edges, and compares completed full-level DP routes by that count. It can take longer and use more memory.");
+            v.push_back("Minimize button presses: counts fresh button-down edges and compares completed full-level routes retained by the DP frontier. Normal frontier and memory limits still apply; it can take longer and use more memory.");
         v.push_back("Solve speed: " + m_speed + " during search and verification; the final solution replay returns to 1x.");
         if (m_search != UI_SEARCH_DP)
             v.push_back(std::string("Search, ") + uiSearchName(m_search) + (m_minPress ? " is overridden by DP while minimum presses is on." : std::string(": ") + describeSearch(m_search)));

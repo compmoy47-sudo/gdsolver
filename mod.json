@@ -47,7 +47,7 @@
 		"solve-min-press": {
 			"type": "bool",
 			"name": "Minimize button presses",
-			"description": "On (default): the full-level DP keeps button-down counts distinct and chooses the completed route with the fewest presses. This can use more memory and take longer. Finite-horizon repair searches keep their normal reachability objective.",
+			"description": "On (default): the full-level DP keeps button-down counts distinct and chooses the fewest-press completed route retained by the DP frontier. Normal frontier and memory limits still apply; this can use more memory and take longer. Finite-horizon repair searches keep their normal reachability objective.",
 			"default": true
 		},
 		"solve-speed": {

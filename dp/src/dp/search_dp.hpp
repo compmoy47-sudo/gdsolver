@@ -4968,15 +4968,21 @@ inline int searchBeam(E& e, const Rules& rules, SearchResult& out) {
             goalState = keep(cand[(size_t)goalAt]);
             solved = true;
         }
-        // the B best survive, ties in stepping order
+        // Keep only the B best without sorting the entire candidate set. The old stable_sort
+        // cost O(N log N) even though every candidate after B was immediately discarded.
+        // Ties are explicitly broken by the original stepping index, preserving stable_sort's
+        // exact selection; the final index sort restores deterministic frontier order.
         rank.resize(cand.size());
         for (size_t i = 0; i < rank.size(); ++i) rank[i] = i;
-        std::stable_sort(rank.begin(), rank.end(),
-                         [&](size_t a, size_t b) { return cand[a].score > cand[b].score; });
         if (cand.size() > maxAlive) maxAlive = cand.size();
         if (cand.size() > B) {
             ++capHits;
             capDropped += (long long)(cand.size() - B);
+            auto better = [&](size_t a, size_t b) {
+                if (cand[a].score != cand[b].score) return cand[a].score > cand[b].score;
+                return a < b;
+            };
+            std::partial_sort(rank.begin(), rank.begin() + (std::ptrdiff_t)B, rank.end(), better);
             rank.resize(B);
         }
         std::sort(rank.begin(), rank.end());   // the frontier in stepping order

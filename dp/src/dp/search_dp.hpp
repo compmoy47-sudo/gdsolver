@@ -4906,6 +4906,12 @@ inline int searchBeam(E& e, const Rules& rules, SearchResult& out) {
     std::vector<Cand> cand;
     std::vector<size_t> order, rank;
     std::unordered_set<uint64_t> seenKeys;
+    // At most two inputs are generated per frontier state. Reserve once and reuse
+    // the buffers across ticks to avoid repeated allocations and hash-table rehashes.
+    cand.reserve(cur.size() * 2);
+    order.reserve(cur.size());
+    rank.reserve(cur.size() * 2);
+    seenKeys.reserve(cur.size() * 2);
     // keep one candidate: its arena node, and the state that now owns it
     auto keep = [&](const Cand& c) -> State {
         arena.push_back(Node{c.s.parent | ((uint32_t)c.action << 31)});
@@ -4919,12 +4925,21 @@ inline int searchBeam(E& e, const Rules& rules, SearchResult& out) {
         nxt.clear();
         cand.clear();
         seenKeys.clear();
+        // Keep enough buckets for the maximum two children per state. clear()
+        // retains the reserved storage, so this does not rehash on every tick.
+        if (seenKeys.bucket_count() < cur.size() * 2)
+            seenKeys.reserve(cur.size() * 2);
         model.fireAutoTriggers(cur, t);
         order.resize(cur.size());
         for (size_t i = 0; i < order.size(); ++i) order[i] = i;
-        std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) {
+        // The old stable_sort kept the original index order for equal progress.
+        // Make that tie-break explicit and use std::sort: same deterministic order,
+        // without the extra stability bookkeeping.
+        std::sort(order.begin(), order.end(), [&](size_t a, size_t b) {
             const Progress pa = model.progress(cur[a]), pb = model.progress(cur[b]);
-            return pa.frame != pb.frame ? pa.frame < pb.frame : pa.x < pb.x;
+            if (pa.frame != pb.frame) return pa.frame < pb.frame;
+            if (pa.x != pb.x) return pa.x < pb.x;
+            return a < b;
         });
         long long goalAt = -1;   // index into cand of the goal found this tick
         for (size_t oi : order) {

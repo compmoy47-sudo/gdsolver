@@ -11628,6 +11628,7 @@ inline bool onCleared() {
         writeResult(dpbridge::runVerified(fe, -1, (double)g_hudVerifiedX, true, -1));
     }
     if (!wantsShow()) return false;
+    g_cfg.fastdt = 1.f / 60.f; // Search used the selected fast-loop speed; clean solution playback is always 1x.
     g_dpShowSolution = true;   // badge -> REPLAY, audio stops being silenced
     g_showRequest = true;
     writeResult("dpsolve: cleared after " + std::to_string(g_iter)

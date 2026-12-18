@@ -448,9 +448,11 @@ inline void updateOverlays(cocos2d::CCNode* gameLayer) {
     // 3. the keys, the current speed and whether time is stopped. Only while the mod is
     //    driving: during ordinary play these keys do nothing, and a legend for them on screen
     //    reads as "the mod is running something", which is exactly the wrong impression
+    // Keep the solver's status/progress HUD, but do not draw the keyboard legend or
+    // speed-control instructions over gameplay. The keybinds remain available in Geode settings.
     auto* keys = overlayLabel(parent, KEYS_TAG, "keys-hud"_spr, "chatFont.fnt", 0.5f,
-                              show && botDriving(), cur);
-    fillKeysHud(keys);
+                              false, cur);
+    if (keys) keys->setString("");
     overlayAdvance(keys, cur);
     // 4. the iteration map (F10). It owns its own corner rather than joining this column: the
     //    strip is a timeline of the whole level and the column reaches the middle of the screen,

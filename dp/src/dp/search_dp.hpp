@@ -4982,7 +4982,11 @@ inline int searchBeam(E& e, const Rules& rules, SearchResult& out) {
                 if (cand[a].score != cand[b].score) return cand[a].score > cand[b].score;
                 return a < b;
             };
-            std::partial_sort(rank.begin(), rank.begin() + (std::ptrdiff_t)B, rank.end(), better);
+            // nth_element partitions the top B in average linear time. The comparator
+            // is a total order (score, then original candidate index), so the selected set is
+            // identical to the first B entries of the previous partial_sort. We restore
+            // stepping order below before creating arena nodes.
+            std::nth_element(rank.begin(), rank.begin() + (std::ptrdiff_t)B, rank.end(), better);
             rank.resize(B);
         }
         std::sort(rank.begin(), rank.end());   // the frontier in stepping order

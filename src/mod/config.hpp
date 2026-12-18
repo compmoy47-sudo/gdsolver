@@ -97,7 +97,7 @@ struct Config {
     std::string uiShow;
     // cfg `uiresume=esc|over|resume` (diagnostic, default none; `go` is still read as `resume`): the saved-partial question (hooks_playmenu.cpp, ResumePopup) is answered 5 s after it shows, as Escape, `Start Over` or `Resume` would.
     std::string uiResume;
-    // cfg `replaypanel` (0 off, 1 the whole path -- the default --, 2 its last stretch; 3 is read as 1; the replay-panel key goes
+    // cfg `replaypanel` (0 off, 1 the whole path, 2 its last stretch; 3 is read as 1; the replay-panel key goes
     // round full -> recent -> off whatever this says): GD's own record of the deepest verified attempt, with the plan the solver's
     // latest search found joined on from its anchor (the walk the model made of it, in another colour), played in the free
     // area from the middle of the screen to the top-right, with the level, the run's recording of the moving parts and the
@@ -106,7 +106,7 @@ struct Config {
     // what the solver has already kept and writes nothing back; the research harness turns it off (gdtas/worker.py), since
     // nobody watches a worker. `replaypanelspan=<ticks>` is the length of the recent stretch (default 4800 = 20 s),
     // `replaypanelspeed=<x>` the pace it starts at (a notch of the game's spectating speeds; 1 = real time).
-    int replayPanel = 1;
+    int replayPanel = 0;
     long long replayPanelSpan = 4800;
     // cfg `replaypanelplans=<n>` (default 8): how many of the model's latest plans the panel draws together (the deepest is the path's
     // end and what the camera follows, the rest are ghosts beside it, each a figure of its player's mode; 1 = only the deepest).
@@ -1549,6 +1549,8 @@ inline bool g_started = false;
 // This session was started from the play menu (hooks_playmenu.cpp). Comments across the mod
 // call it a "panel" session, after the corner panel the menu replaced.
 inline bool g_uiSession = false;
+inline bool g_uiMinPress = true;
+inline float g_uiSolveSpeed = 3.f;
 
 // ---- the level suite (autorun.cfg `levels=1,2,...`) ------------------------
 //

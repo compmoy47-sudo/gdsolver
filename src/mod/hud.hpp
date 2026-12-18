@@ -87,7 +87,7 @@ inline void speedText(char* out, size_t n) {
     char slow[24] = "";
     if (g_slowmo > 1.f) snprintf(slow, sizeof(slow), "  slowmo 1/%.0f", (double)g_slowmo);
     if (fastLoop)
-        snprintf(out, n, "FAST (%d loops/frame)%s", g_cfg.fastloops, slow);
+        snprintf(out, n, "FAST %.0fx (%d loops/frame)%s", (double)g_cfg.fastdt * 60.0, g_cfg.fastloops, slow);
     else
         snprintf(out, n, "%gx%s", (double)g_watchSpeed, slow);
 }
@@ -405,15 +405,16 @@ inline void updateOverlays(cocos2d::CCNode* gameLayer) {
     if (!parent) return;
     OverlayCursor cur{CCDirector::sharedDirector()->getWinSize().height - 4.f};
     // 1. the bot badge -- neither F1 nor cfg hud=0 reaches it (spec 9)
+    const bool cleanPlayback = g_dpShowSolution;
     auto* badge = overlayLabel(parent, BADGE_TAG, "bot-badge"_spr, "bigFont.fnt", kBadgeScale,
-                               botDriving(), cur);
+                               botDriving() && !cleanPlayback, cur);
     fillBotBadge(badge);
     fitBotBadge(badge);
     overlayAdvance(badge, cur);
     // 1a. a solution a person had a hand in (a takeover's parts, or a veto box in force), one small line under the badge. Like the badge, not the user's to hide.
     {
         auto* ha = overlayLabel(parent, ASSIST_TAG, "human-assisted"_spr, "chatFont.fnt", 0.5f,
-                                botDriving() && (humanveto::assisted() || !g_humanRanges.empty()), cur);
+                                !cleanPlayback && botDriving() && (humanveto::assisted() || !g_humanRanges.empty()), cur);
         if (ha) {
             if (std::strcmp(ha->getString(), "Human-assisted") != 0) ha->setString("Human-assisted");
             overlayAdvance(ha, cur);
@@ -422,7 +423,7 @@ inline void updateOverlays(cocos2d::CCNode* gameLayer) {
     // 1b. the human takeover: whose input it is and how to end it. Like the badge, not the
     //     user's to hide -- it is the only place the end key is named while a person plays.
     {
-        const std::string tk = botDriving() ? takeover::hudText() : std::string();
+        const std::string tk = (!cleanPlayback && botDriving()) ? takeover::hudText() : std::string();
         auto* lbl = overlayLabel(parent, TAKEOVER_TAG, "takeover-hud"_spr, "chatFont.fnt", 0.6f,
                                  !tk.empty(), cur);
         if (lbl) {
@@ -430,7 +431,7 @@ inline void updateOverlays(cocos2d::CCNode* gameLayer) {
             overlayAdvance(lbl, cur);
         }
     }
-    const bool show = g_hudOn && !g_overlayHidden;
+    const bool show = g_hudOn && !g_overlayHidden && !cleanPlayback;
     // 2. what the solver is doing (solve sessions only)
     //    Visible for the whole solve, not only while the search thread runs: the loop's
     //    verification replays are part of the solve, and a block that vanished for each one made
@@ -444,12 +445,12 @@ inline void updateOverlays(cocos2d::CCNode* gameLayer) {
     fillSessionHud(session);
     overlayAdvance(session, cur);
     //    ...and its two drawn bars, as the next row of the column (progress_bars.hpp)
-    progressbars::updateBars(parent, show, cur.y);
+    progressbars::updateBars(parent, show && !cleanPlayback, cur.y);
     // 3. the keys, the current speed and whether time is stopped. Only while the mod is
     //    driving: during ordinary play these keys do nothing, and a legend for them on screen
     //    reads as "the mod is running something", which is exactly the wrong impression
     auto* keys = overlayLabel(parent, KEYS_TAG, "keys-hud"_spr, "chatFont.fnt", 0.5f,
-                              show && botDriving(), cur);
+                              show && botDriving() && !cleanPlayback, cur);
     fillKeysHud(keys);
     overlayAdvance(keys, cur);
     // 4. the iteration map (F10). It owns its own corner rather than joining this column: the
@@ -461,10 +462,14 @@ inline void updateOverlays(cocos2d::CCNode* gameLayer) {
     //     map it takes no part in the column above -- but it keeps its left edge clear of the text lines that reach into
     //     it (the elapsed time ends the first line, the render state the keys line). Off, or outside a solve, it hides
     //     what it made and does nothing else.
-    replaypanel::update(parent, show, {BADGE_TAG, ASSIST_TAG, TAKEOVER_TAG, HUD_TAG, KEYS_TAG});
+    replaypanel::update(parent, show && !cleanPlayback, {BADGE_TAG, ASSIST_TAG, TAKEOVER_TAG, HUD_TAG, KEYS_TAG});
 #ifndef GEODE_IS_WINDOWS
     // 5. the buttons standing in for the keys. Not hidden by the TEXT button (it would hide
     //    itself), only folded by their own top button.
-    touchpad::update(parent);
+    if (cleanPlayback) {
+        if (auto* pad = parent->getChildByTag(touchpad::PAD_TAG)) pad->setVisible(false);
+    } else {
+        touchpad::update(parent);
+    }
 #endif
 }

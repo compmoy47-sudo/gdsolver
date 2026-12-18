@@ -50,6 +50,8 @@ constexpr int TOUCH_TAG = 0x51D82;
 enum Mode { Full = 0, Recent = 1, Off = 2 };
 inline int g_modePref = -1;
 inline int mode() {
+    // The Solve UI deliberately keeps the model's candidate-path visualization off.
+    if (g_started && g_cfg.dpSolve) return Off;
     if (g_modePref >= 0) return g_modePref;
     return g_cfg.replayPanel == 0 ? Off : g_cfg.replayPanel == 2 ? Recent : Full;
 }

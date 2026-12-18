@@ -248,6 +248,14 @@ inline int savedSearch() {
     return UI_SEARCH_DP;
 }
 inline bool savedReplayStep() { return Mod::get()->getSettingValue<bool>("replay-fixed-step"); }
+inline bool savedMinPress() { return Mod::get()->getSettingValue<bool>("solve-min-press"); }
+inline std::string savedSolveSpeed() {
+    const std::string s = Mod::get()->getSettingValue<std::string>("solve-speed");
+    return (s == "1x" || s == "2x" || s == "4x") ? s : "3x";
+}
+inline float solveSpeedValue(const std::string& s) {
+    return s == "1x" ? 1.f : s == "2x" ? 2.f : s == "4x" ? 4.f : 3.f;
+}
 
 // Once: the play menu's old saved choices into the settings that replace them. A setting the player has already changed is not
 // overwritten (only a setting still at its default takes the old value); the marker says it was done.
@@ -529,6 +537,8 @@ protected:
     bool m_secSolve = true;
     int m_search = UI_SEARCH_DP;
     bool m_replayStep = false;   // the Replay form of Options: fixed replay step (saved "play-replaystep")
+    bool m_minPress = true;
+    std::string m_speed = "3x";
     CCMenuItemSpriteExtra* m_optBtn = nullptr;
     cocos2d::CCLabelBMFont* m_note = nullptr;
     cocos2d::CCLabelBMFont* m_rngNote = nullptr;
@@ -897,16 +907,19 @@ protected:
         m_optBtn->setEnabled(m_mode == UI_MODE_SOLVE || m_mode == UI_MODE_REPLAY);
         m_note->setVisible(bot);
         // The one line for what Options changed.
-        const bool optChanged = m_glitch != UI_GLITCH_OFF || !m_secSolve || m_search != UI_SEARCH_DP;
+        const bool experimental = m_glitch != UI_GLITCH_OFF || !m_secSolve || m_search != UI_SEARCH_DP;
+        const bool optChanged = experimental || m_minPress || m_speed != "3x";
         {
             std::string t;
             auto add = [&](const std::string& part) { t += (t.empty() ? "" : ", ") + part; };
             if (m_glitch != UI_GLITCH_OFF) add(std::string("Avoid glitches: ") + uiGlitchName(m_glitch));
             if (!m_secSolve) add("no section search");
-            if (m_search != UI_SEARCH_DP) add(std::string("Search: ") + uiSearchName(m_search));
-            m_optNote->setString((t + ". The level is more likely not to be solved.").c_str());
+            if (m_minPress) add("minimize button presses");
+            if (m_search != UI_SEARCH_DP) add(m_minPress ? "DP required for minimum presses" : std::string("Search: ") + uiSearchName(m_search));
+            add("speed " + m_speed);
+            m_optNote->setString((t + (experimental ? ". Experimental settings may reduce solve success." : ".")).c_str());
             ui::limitNodeWidth(m_optNote, kW - 60.f, .55f, .3f);
-            m_optNote->setColor(m_search != UI_SEARCH_DP ? kWarnRed : kWarnYellow);
+            m_optNote->setColor(experimental ? kWarnRed : kWarnYellow);
         }
         // Saying so here, rather than letting the session find out after the level has loaded,
         // is the point of asking before the level starts.
@@ -975,8 +988,11 @@ protected:
         if (m_glitch != UI_GLITCH_OFF)
             v.push_back(std::string("Avoid glitches, ") + uiGlitchName(m_glitch) + ": " + describeGlitch(m_glitch));
         if (!m_secSolve) v.push_back(std::string("No section search: ") + describeSecSolve(false));
+        if (m_minPress)
+            v.push_back("Minimize button presses: counts fresh button-down edges and compares completed full-level routes retained by the DP frontier. Normal frontier and memory limits still apply; it can take longer and use more memory.");
+        v.push_back("Solve speed: " + m_speed + " during search and verification; the final solution replay returns to 1x.");
         if (m_search != UI_SEARCH_DP)
-            v.push_back(std::string("Search, ") + uiSearchName(m_search) + ": " + describeSearch(m_search));
+            v.push_back(std::string("Search, ") + uiSearchName(m_search) + (m_minPress ? " is overridden by DP while minimum presses is on." : std::string(": ") + describeSearch(m_search)));
         showInfo("Solve options", v);
     }
 
@@ -986,14 +1002,18 @@ protected:
         m_secSolve = savedSecSolve();
         m_replayStep = savedReplayStep();
         m_search = savedSearch();
+        m_minPress = savedMinPress();
+        m_speed = savedSolveSpeed();
     }
 
     // The settings page opens over this menu; what is changed there shows in the menu's notes while it is still up.
     void pollSettings(float) {
         const int g = m_glitch, s = m_search;
-        const bool sec = m_secSolve, rs = m_replayStep;
+        const bool sec = m_secSolve, rs = m_replayStep, mp = m_minPress;
+        const std::string speed = m_speed;
         readSettings();
-        if (g != m_glitch || s != m_search || sec != m_secSolve || rs != m_replayStep) refresh();
+        if (g != m_glitch || s != m_search || sec != m_secSolve || rs != m_replayStep
+            || mp != m_minPress || speed != m_speed) refresh();
     }
 
     void onOptions(CCObject*) {
@@ -1010,7 +1030,9 @@ protected:
         g_uiGlitch = g_uiGlitchMode != UI_GLITCH_OFF;
         g_uiSecSolve = m_mode != UI_MODE_SOLVE || m_secSolve;
         g_uiReplayStep = m_mode == UI_MODE_REPLAY && m_replayStep;
-        g_uiSearch = m_mode == UI_MODE_SOLVE ? m_search : UI_SEARCH_DP;
+        g_uiMinPress = m_mode == UI_MODE_SOLVE && m_minPress;
+        g_uiSolveSpeed = m_mode == UI_MODE_SOLVE ? solveSpeedValue(m_speed) : 1.f;
+        g_uiSearch = m_mode == UI_MODE_SOLVE ? (m_minPress ? UI_SEARCH_DP : m_search) : UI_SEARCH_DP;
         g_uiArmedLevel = m_level.data();
         Mod::get()->setSavedValue<int>("play-mode", m_mode);
         if (m_facts.coins > 0) Mod::get()->setSavedValue<bool>("play-coins", m_coins);

@@ -937,6 +937,7 @@ inline int cliMainOnce(int argc, char** argv) {
     // state, and only the mod ever runs two solves in one process -- see dp/reset.hpp for what
     // that was costing and how it was measured.
     resetInvocationState();
+    g_minPress = false;   // per-call flag: do not inherit an objective from a previous in-process solve
     // THE FLOATING-POINT ENVIRONMENT IS NOT IN THE OBJECT FILE. The mod's dp
     // core and this CLI are built from these same headers, and on lv22 they
     // disagree -- the run's own walk dies at 1813, the CLI's at 1837, from an
@@ -2115,6 +2116,7 @@ inline int cliMainOnce(int argc, char** argv) {
         // Value-less, so it belongs HERE -- put in the loop below it was read
         // only when something else followed it on the command line, and the
         // first run passed it last and silently solved the level as usual.
+        if (!std::strcmp(argv[i], "--minpress")) { g_minPress = true; std::printf("minpress: minimize fresh button presses (cost-aware DP frontier)\n"); }
         if (!std::strcmp(argv[i], "--coins")) g_coinRoute = true;
         // --worldgates: the item gates are part of the world without --coins too (g_worldGates).
         if (!std::strcmp(argv[i], "--worldgates")) g_worldGates = true;

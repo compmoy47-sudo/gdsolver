@@ -61,7 +61,9 @@ inline std::string uiSolutionPath(int levelId, bool coins) {
 inline std::string resumeSettingsText() {
     return "coins=" + std::to_string(g_uiCoins ? 1 : 0)
            + ";glitch=" + std::to_string(g_uiGlitchMode) + ";sec=" + std::to_string(g_uiSecSolve ? 1 : 0)
-           + ";search=" + std::to_string(g_uiSearch);
+           + ";search=" + std::to_string(g_uiSearch)
+           + ";minpress=" + std::to_string(g_uiMinPress ? 1 : 0)
+           + ";speed=" + std::to_string(g_uiSolveSpeed);
 }
 inline std::string resumeKeyFor(int levelId) {
     return resumestore::keyText(levelId, resumestore::g_uiLevelHash, Mod::get()->getVersion().toVString(), resumeSettingsText());
@@ -128,8 +130,9 @@ inline bool uiConfigureSession(int levelId) {
         // Give the session a fast loop to fall back on, so the render key has somewhere to
         // send the frames. Without one, turning the screen off just makes the game invisible
         // at the same speed, which is all cost and no gain
-        g_cfg.fastdt = 1.f / 60.f;   // 4 physics ticks per call
+        g_cfg.fastdt = g_uiSolveSpeed / 60.f;   // 4 ticks/call at 1x, 12 at the default 3x
         g_cfg.fastloops = 1800;      // ...and this many calls per frame once the screen is off
+        g_cfg.replayPanel = 0;       // no route visualization over the level during a Solve
         // ...but never more than 30 ms of them: the window has to keep answering on a heavy
         // level, where 1,800 calls took 8-18 s (Config::frameBudgetMs), and the replay panel
         // (drawn once a frame) keeps moving through a flight. It was 100 ms; on a heavy custom
@@ -177,6 +180,9 @@ inline bool uiConfigureSession(int levelId) {
             g_cfg.waveTidy = kWaveTidyDefault;
             g_cfg.waveToggle = kWaveToggleDefault;
         }
+        // Minimum-press mode is a cost-aware full-level DP objective. Keep the existing DP
+        // engine for it even if an experimental search was selected in Options.
+        if (g_uiMinPress) g_cfg.dpArgs.push_back("--minpress");
         // Section search: on unless Options turned it off (cfg dpsecauto=0, the same switch).
         if (!g_uiSecSolve) g_cfg.dpSecAuto = false;
         // The veto boxes of the replay panel (cfg humanveto, human_veto.hpp): the setting, Windows only, for a Solve from the play menu -- a worker's cfg file has its own key.
@@ -186,8 +192,10 @@ inline bool uiConfigureSession(int levelId) {
             log::info("panel: solve lv{} with the veto boxes on (setting solve-veto-boxes)", levelId);
         }
 #endif
-        // The search (Config::dpSearch): the layer DP unless Options chose an experimental one.
-        g_cfg.dpSearch = uiSearchCfg(g_uiSearch);
+        // The layer DP is required for the minimum-press objective; otherwise honor the selected search.
+        g_cfg.dpSearch = g_uiMinPress ? "dp" : uiSearchCfg(g_uiSearch);
+        log::info("panel: solve objective minpress={} fast-loop speed={}x",
+                  g_uiMinPress ? 1 : 0, (double)g_uiSolveSpeed);
         log::info("panel: solve lv{} in-process{}{}{}{}, search {}", levelId,
                   g_uiCoins ? " with coins" : "", g_uiGlitch ? " avoiding glitches" : "",
                   g_uiGlitchMode >= UI_GLITCH_WAVE ? " (wave behaviour)" : "",

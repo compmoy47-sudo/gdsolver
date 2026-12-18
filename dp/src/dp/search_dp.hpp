@@ -758,6 +758,8 @@ inline const MovRingBoxes& heldRingBoxesOf(const Dynamics& D) {
     return *g_movRings.back();
 }
 
+inline bool g_minPress = false;  // --minpress: State::tight carries press count and DP keeps costs distinct.
+
 template <class C>
 struct CurrentRules {
     double goalX;      // the level's end (cliMainOnce: L.maxX + 60)
@@ -843,7 +845,10 @@ struct CurrentRules {
     // The route's own part of a state's dedupe key: the coins collected. A search keys a state by
     // the model's key (search_key.hpp modelKeyOf) xor this. 0 with no coin taken, so a run without
     // --coins keys by the model alone.
-    uint64_t keyBits(const State& s) const { return coinKeyBits(s); }
+    uint64_t keyBits(const State& s) const {
+        const uint64_t base = coinKeyBits(s);
+        return g_minPress ? (base ^ gdtrig::wkMix(0x4d5052455353ULL, (uint64_t)s.tight)) : base;
+    }
     // ...and of its class under the cap's water-fill (searchLayers classOf): the collected set is a
     // class of its own, so the fill -- which serves the SMALLEST class first -- protects the few
     // lineages that took a coin instead of thinning them at the stride of the many that are merely
@@ -1351,6 +1356,9 @@ inline int searchLayers(E& e, const Rules& rules, SearchResult& out) {
     auto& dbgLayers = e.in.dbgLayers;
     auto& init = e.in.init;
     auto& horizon = e.in.horizon;
+    // Press-count optimization is for a full-level route. Finite-horizon repair calls retain
+    // the normal reachability and clearance objective.
+    if (horizon > 0) g_minPress = false;
     auto& planCut = e.in.planCut;
     auto& goalX = e.in.goalX;
     auto& tEnd = e.in.tEnd;
@@ -1521,7 +1529,7 @@ inline int searchLayers(E& e, const Rules& rules, SearchResult& out) {
         const LadderPrefixSnap& R = g_lpc.snaps[(size_t)g_lpc.resume];
         bestAnyS = R.bestAnyS; bestAnyX = R.bestAnyX; bestAnyT = R.bestAnyT; haveAny = R.haveAny;
     }
-    for (long long t = tStart; t <= tEnd && !solved; ++t) {
+    for (long long t = tStart; t <= tEnd && (!solved || g_minPress); ++t) {
         if (lpOn) g_lpc.layerX.push_back(bestX);   // the x this layer's capAtX / gridAtX read
         ppMark(6);
         static const long long kMemLayers = std::getenv("DP_MEMSTAGE_LAYERS") ? std::atoll(std::getenv("DP_MEMSTAGE_LAYERS")) : 40;   // DP_MEMSTAGE: how many layers from the start of a search are marked
@@ -2765,6 +2773,8 @@ inline int searchLayers(E& e, const Rules& rules, SearchResult& out) {
         auto stepKidAt = [&](size_t i, bool mayTwin) {
             const State& s = cur[gidx[i >> 1]];
             const int input = (int)(i & 1);
+            // Reached states are terminal in minpress mode; do not extend a route after the goal.
+            if (g_minPress && rules.reached(s)) return;
             const bool ppK = g_phaseProf;   // --phaseprof: this child's step by part (progress.hpp g_ppKidSeg)
             auto ppT = ppK ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point();
             auto ppSeg = [&](int k) {
@@ -2872,13 +2882,19 @@ inline int searchLayers(E& e, const Rules& rules, SearchResult& out) {
             // Route tightness rides along with the child (State c = s copies it
             // already, so this only adds this tick's own contribution). Read by
             // the goal pick below; nothing else looks at it.
-            if (!dead && kid.s.tight < 0xffff
-                && tightHere(near, (double)kid.s.xAbs, (double)kid.s.y,
-                             playerHalf(kid.s.mode, kid.s.mini != 0), kTightPx))
+            // The 16-bit lineage score carries clearance in normal mode, or fresh button-down
+            // edges in --minpress mode. The press cost is also part of the key, preserving distinct
+            // cost classes instead of merging them into the same reachability cell.
+            if (!dead && g_minPress) {
+                if (input == 1 && s.action == 0 && kid.s.tight < 0xffff) ++kid.s.tight;
+            } else if (!dead && kid.s.tight < 0xffff
+                       && tightHere(near, (double)kid.s.xAbs, (double)kid.s.y,
+                                    playerHalf(kid.s.mode, kid.s.mini != 0), kTightPx)) {
                 ++kid.s.tight;
+            }
             // --wavetidy / --wavetoggle: a wave's tick is charged for how far it sits from the middle of its corridor,
             // and a change of the button for itself (thread_pool.hpp); saturating, never wrapping.
-            if (!dead && (g_waveTidy > 0.0 || g_waveToggle > 0) && kid.s.mode == 4 && kid.s.frame == 0) {
+            if (!dead && !g_minPress && (g_waveTidy > 0.0 || g_waveToggle > 0) && kid.s.mode == 4 && kid.s.frame == 0) {
                 int add = 0;
                 if (g_waveTidy > 0.0) {
                     const double half = playerHalf(kid.s.mode, kid.s.mini != 0);
@@ -4395,6 +4411,10 @@ inline int searchLayers(E& e, const Rules& rules, SearchResult& out) {
         }
         prevAlive = cur.size();
         cur.swap(nxt);
+        // Completed states are recorded as goals but removed from the live frontier: only routes
+        // that have not yet cleared need further expansion for the minimum-press comparison.
+        if (g_minPress && !cur.empty())
+            cur.erase(std::remove_if(cur.begin(), cur.end(), [&](const State& s) { return rules.reached(s); }), cur.end());
         // --shadowstep: the shadow's blocks of the new frontier are kept, every other one goes (shadow_lite.hpp SlStore::gc). No store without the flag.
         if (gdcol::g_slStore) {
             const auto gc0 = g_phaseProf ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point();
@@ -4444,7 +4464,7 @@ inline int searchLayers(E& e, const Rules& rules, SearchResult& out) {
         // (measure it with --memstat). Compact whenever the arena doubles
         // past the threshold: amortized O(1) per node. Indices are internal,
         // so the emitted plan is bit-identical with GC on or off.
-        if (g_gcNodes > 0 && !solved && arena.size() >= gcNext) {
+        if (g_gcNodes > 0 && (!solved || g_minPress) && arena.size() >= gcNext) {
             std::vector<bool> mark(arena.size(), false);
             mark[0] = true;
             auto markFrom = [&](const std::vector<State>& v) {
@@ -4623,7 +4643,7 @@ inline int searchLayers(E& e, const Rules& rules, SearchResult& out) {
         // emitted plan keeps the horizon guarantee: a prefix that is known to
         // still be alive (t-t0)/2 ticks past its end, i.e. the same contract
         // as the horizon cut, just with a smaller effective horizon.
-        if (g_memLimitMiB > 0 && !solved && ((t & 127) == 0 || g_memGuardShadow) && t - t0 > 2) {
+        if (g_memLimitMiB > 0 && (!solved || g_minPress) && ((t & 127) == 0 || g_memGuardShadow) && t - t0 > 2) {
             // arenaMode is empty with no subscriber, so this term is 0 and the estimate --
             // and therefore the tick this limit fires on -- is exactly what it was.
             size_t est = arena.capacity() * sizeof(Node) + arenaMode.capacity()
@@ -4632,6 +4652,11 @@ inline int searchLayers(E& e, const Rules& rules, SearchResult& out) {
             size_t shadowEst = 0;
             if (g_memGuardShadow && g_trigLive.on) { shadowEst = g_trigLive.shadowBytesEstimate(); est += shadowEst; }   // --memguardshadow
             if (est > g_memLimitMiB * (size_t)1048576) {
+                if (g_minPress && solved) {
+                    std::printf("MINPRESS_LIMIT: est=%zuMiB at t=%lld; keeping best completed route with %u press(es)\n",
+                                est >> 20, t, (unsigned)goalState.tight);
+                    break;
+                }
                 solved = true;
                 goalState = rules.pick(cur);
                 planCut = t0 + (t - t0) / 2;

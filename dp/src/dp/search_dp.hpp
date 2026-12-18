@@ -4925,10 +4925,13 @@ inline int searchBeam(E& e, const Rules& rules, SearchResult& out) {
         nxt.clear();
         cand.clear();
         seenKeys.clear();
-        // Keep enough buckets for the maximum two children per state. clear()
-        // retains the reserved storage, so this does not rehash on every tick.
-        if (seenKeys.bucket_count() < cur.size() * 2)
-            seenKeys.reserve(cur.size() * 2);
+        // Each frontier state can emit at most two children. Grow reusable buffers
+        // only when the frontier exceeds their current capacity.
+        const size_t childCapacity = cur.size() * 2;
+        if (cand.capacity() < childCapacity) cand.reserve(childCapacity);
+        if (order.capacity() < cur.size()) order.reserve(cur.size());
+        if (rank.capacity() < childCapacity) rank.reserve(childCapacity);
+        if (seenKeys.bucket_count() < childCapacity) seenKeys.reserve(childCapacity);
         model.fireAutoTriggers(cur, t);
         order.resize(cur.size());
         for (size_t i = 0; i < order.size(); ++i) order[i] = i;

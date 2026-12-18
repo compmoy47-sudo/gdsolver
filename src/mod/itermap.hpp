@@ -172,9 +172,8 @@ inline std::vector<double> g_panelMouseAuto;
 // visible while it grinds at them. A replay is the opposite -- you are there to watch the level,
 // and analysis drawn over it is in the way -- so there it stays off until F10 asks.
 //
-// solveSession(), not showingSolve(): the showing of the solution at the end is part of the same
-// session, and a map that switched itself off at that moment would vanish exactly when the run it
-// describes has finished. It ends with the session, so the next plain replay is off again.
+// The map can follow the whole solve, including its candidate replays. The final clean showing is
+// deliberately excluded: it is the finished run, not another analysis screen.
 inline bool mapWanted() { return !g_dpShowSolution && (g_mapPref >= 0 ? g_mapPref != 0 : solveSession()); }
 
 // F1 and cfg `hud=0` reach both, like every other drawn thing except the bot badge (spec §9).
@@ -189,7 +188,7 @@ inline bool mapWanted() { return !g_dpShowSolution && (g_mapPref >= 0 ? g_mapPre
 // grinds instead of only in the file afterwards. What must not happen while solving is the map
 // READING a file over a run that is writing one, and that is ensureLoaded's job, not this one.
 inline bool barVisible() {
-    return g_hudOn && !g_overlayHidden && botDriving() && !showingSolve();
+    return !g_dpShowSolution && g_hudOn && !g_overlayHidden && botDriving() && !showingSolve();
 }
 inline bool mapVisible() {
     return mapWanted() && g_hudOn && !g_overlayHidden && botDriving();

@@ -992,7 +992,7 @@ protected:
             v.push_back("Minimize button presses: counts fresh button-down edges, and compares completed full-level DP routes by that count. It can take longer and use more memory.");
         v.push_back("Solve speed: " + m_speed + " during search and verification; the final solution replay returns to 1x.");
         if (m_search != UI_SEARCH_DP)
-            v.push_back(std::string("Search, ") + uiSearchName(m_search) + (m_minPress ? " is overridden by DP while minimum presses is on." : ": " + describeSearch(m_search)));
+            v.push_back(std::string("Search, ") + uiSearchName(m_search) + (m_minPress ? " is overridden by DP while minimum presses is on." : std::string(": ") + describeSearch(m_search)));
         showInfo("Solve options", v);
     }
 

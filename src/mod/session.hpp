@@ -131,8 +131,8 @@ inline bool uiConfigureSession(int levelId) {
         // send the frames. Without one, turning the screen off just makes the game invisible
         // at the same speed, which is all cost and no gain
         g_cfg.fastdt = g_uiSolveSpeed / 60.f;   // 4 ticks/call at 1x, 12 at the default 3x
-        g_cfg.fastloops = 1800;
-        g_cfg.replayPanel = 0;   // no route visualization over the level during a Solve      // ...and this many calls per frame once the screen is off
+        g_cfg.fastloops = 1800;      // ...and this many calls per frame once the screen is off
+        g_cfg.replayPanel = 0;       // no route visualization over the level during a Solve
         // ...but never more than 30 ms of them: the window has to keep answering on a heavy
         // level, where 1,800 calls took 8-18 s (Config::frameBudgetMs), and the replay panel
         // (drawn once a frame) keeps moving through a flight. It was 100 ms; on a heavy custom

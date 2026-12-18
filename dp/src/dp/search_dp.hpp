@@ -4657,6 +4657,10 @@ inline int searchLayers(E& e, const Rules& rules, SearchResult& out) {
                                 est >> 20, t, (unsigned)goalState.tight);
                     break;
                 }
+                if (g_minPress) {
+                    g_minPress = false;  // no completed goal within the memory budget: stop as a bounded partial search
+                    std::printf("MINPRESS_LIMIT: no completed route before the memory budget; returning the deepest partial plan\n");
+                }
                 solved = true;
                 goalState = rules.pick(cur);
                 planCut = t0 + (t - t0) / 2;

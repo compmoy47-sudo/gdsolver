@@ -6,7 +6,7 @@
 	},
 	"id": "gdsolver.solver",
 	"name": "GD Solver",
-	"version": "v0.10.0",
+	"version": "v0.11.0",
 	"developers": ["gdsolver"],
 	"description": "Automatically finds an input sequence that clears a level, with the game itself as the verifier.",
 	"tags": ["gameplay", "utility", "offline", "cheat"],
@@ -43,6 +43,19 @@
 			"description": "DP (default): the reachability DP, which the solver is built around. Beam: experimental, keeps the best states each tick; more likely not to be solved; follows coin routes. Monte Carlo: experimental, random playouts; more likely not to be solved. With Coins, or on a level with rotation, control windows or item gates, it cannot follow the call and the DP answers it (the log says so).",
 			"default": "DP",
 			"one-of": ["DP", "Beam", "Monte Carlo"]
+		},
+		"solve-min-press": {
+			"type": "bool",
+			"name": "Minimize button presses",
+			"description": "On (default): the full-level DP keeps button-down counts distinct and chooses the completed route with the fewest presses. This can use more memory and take longer. Finite-horizon repair searches keep their normal reachability objective.",
+			"default": true
+		},
+		"solve-speed": {
+			"type": "string",
+			"name": "Solve speed",
+			"description": "Fast-loop speed for the search and its verification replays. Default 3x. When a route is found, the final clean replay automatically returns to 1x.",
+			"default": "3x",
+			"one-of": ["1x", "2x", "3x", "4x"]
 		},
 		"solve-veto-boxes": {
 			"type": "bool",

@@ -11735,8 +11735,6 @@ inline void poll() {
             g_realtimeOverride = true;
             if (auto* pl = PlayLayer::get()) pl->resetLevel();
         }
-        notify::show("gdsolver: solved - replaying the solution",
-                     NotificationIcon::Success, 4.f);
         return;
     }
     // ---- section-solver handoff (cmd `secsolve <start> <targetX> [horizon] [cap]`) ----

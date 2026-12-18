@@ -175,7 +175,7 @@ inline std::vector<double> g_panelMouseAuto;
 // solveSession(), not showingSolve(): the showing of the solution at the end is part of the same
 // session, and a map that switched itself off at that moment would vanish exactly when the run it
 // describes has finished. It ends with the session, so the next plain replay is off again.
-inline bool mapWanted() { return g_mapPref >= 0 ? g_mapPref != 0 : solveSession(); }
+inline bool mapWanted() { return !g_dpShowSolution && (g_mapPref >= 0 ? g_mapPref != 0 : solveSession()); }
 
 // F1 and cfg `hud=0` reach both, like every other drawn thing except the bot badge (spec §9).
 //

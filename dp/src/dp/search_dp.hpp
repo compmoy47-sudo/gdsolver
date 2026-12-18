@@ -4905,6 +4905,7 @@ inline int searchBeam(E& e, const Rules& rules, SearchResult& out) {
     };
     std::vector<Cand> cand;
     std::vector<size_t> order, rank;
+    std::vector<Progress> progress;
     std::unordered_set<uint64_t> seenKeys;
     // At most two inputs are generated per frontier state. Reserve once and reuse
     // the buffers across ticks to avoid repeated allocations and hash-table rehashes.
@@ -4930,16 +4931,24 @@ inline int searchBeam(E& e, const Rules& rules, SearchResult& out) {
         const size_t childCapacity = cur.size() * 2;
         if (cand.capacity() < childCapacity) cand.reserve(childCapacity);
         if (order.capacity() < cur.size()) order.reserve(cur.size());
+        if (progress.capacity() < cur.size()) progress.reserve(cur.size());
         if (rank.capacity() < childCapacity) rank.reserve(childCapacity);
         if (seenKeys.bucket_count() < childCapacity) seenKeys.reserve(childCapacity);
         model.fireAutoTriggers(cur, t);
         order.resize(cur.size());
-        for (size_t i = 0; i < order.size(); ++i) order[i] = i;
+        progress.resize(cur.size());
+        for (size_t i = 0; i < order.size(); ++i) {
+            order[i] = i;
+            // progress() is used many times by the sort comparator. Compute it
+            // once per state and compare the cached values instead.
+            progress[i] = model.progress(cur[i]);
+        }
         // The old stable_sort kept the original index order for equal progress.
         // Make that tie-break explicit and use std::sort: same deterministic order,
         // without the extra stability bookkeeping.
         std::sort(order.begin(), order.end(), [&](size_t a, size_t b) {
-            const Progress pa = model.progress(cur[a]), pb = model.progress(cur[b]);
+            const Progress& pa = progress[a];
+            const Progress& pb = progress[b];
             if (pa.frame != pb.frame) return pa.frame < pb.frame;
             if (pa.x != pb.x) return pa.x < pb.x;
             return a < b;

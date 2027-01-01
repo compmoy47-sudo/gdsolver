@@ -13,6 +13,8 @@ namespace dp {
 // ghostLevelAt(). Fill missing ticks with the last observed button level so the ghost
 // holds its previous input exactly as it did in the recorded run.
 inline bool writeTraceGhostLevels(const std::string& tracePath, const std::string& ghostPath) {
+    // Never let a stale schedule survive a failed conversion.
+    std::remove(ghostPath.c_str());
     std::ifstream trace(tracePath);
     if (!trace) return false;
 

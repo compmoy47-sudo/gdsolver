@@ -13157,7 +13157,7 @@ inline int cliMain(int argc, char** argv) {
     auto runPass2 = [&]() -> int {
         return cliMainBody((int)p2.size(), p2.data());
     };
-    std::printf("twobody: the second player's pass (the first body's plan has %zu edges)\\n", e1.size());
+    std::printf("twobody: the second player's pass (the first body's plan has %zu edges)\n", e1.size());
     std::fflush(stdout);
     int rc2 = runPass2();
     std::vector<std::pair<long long, int>> e2;   // the second body's levels (the plan file holds them as bit 1)
@@ -13173,7 +13173,7 @@ inline int cliMain(int argc, char** argv) {
     // Coordinate the two plans instead of leaving P1 permanently planned against an idle P2.
     // Each bounded round solves P1 against P2's last trace, then P2 against the new P1 trace.
     // This is a best-response approximation, NOT a joint exhaustive search or proof of reachability.
-    if (!swOn && rc2 == 0) {
+    if (!swOn && rc2 == 0 && !e2.empty()) {
         auto sameEdges = [](const std::vector<std::pair<long long, int>>& a,
                             const std::vector<std::pair<long long, int>>& b) {
             if (a.size() != b.size()) return false;
@@ -13184,7 +13184,7 @@ inline int cliMain(int argc, char** argv) {
         const std::string ghost2Path = outPath + ".ghost2";
         for (int round = 1; round <= 2; ++round) {
             if (!writeTraceGhost(outPath + ".b2.trace.csv", ghost2Path)) {
-                std::printf("twobody: coordination round %d skipped: cannot read P2 trace\\n", round);
+                std::printf("twobody: coordination round %d skipped: cannot read P2 trace\n", round);
                 break;
             }
             const auto priorE1 = e1;
@@ -13202,33 +13202,33 @@ inline int cliMain(int argc, char** argv) {
             a1.push_back(ghost2Path);
             std::vector<char*> p1;
             for (std::string& s : a1) p1.push_back(s.data());
-            std::printf("twobody: coordination round %d/2 — P1 against P2's latest plan\\n", round);
+            std::printf("twobody: coordination round %d/2 - P1 against P2's latest plan\n", round);
             std::fflush(stdout);
             const int rc1Next = cliMainBody((int)p1.size(), p1.data());
             if (rc1Next != 0 || !g_twoBodyCall) {
                 e1 = priorE1; e2 = priorE2; out1 = priorOut1; out2 = priorOut2; rc2 = priorRc2;
-                std::printf("twobody: coordination round %d stopped: P1 pass did not complete\\n", round);
+                std::printf("twobody: coordination round %d stopped: P1 pass did not complete\n", round);
                 break;
             }
             out1 = g_outcome;
             loadPass1();
 
-            std::printf("twobody: coordination round %d/2 — re-solving P2\\n", round);
+            std::printf("twobody: coordination round %d/2 - re-solving P2\n", round);
             std::fflush(stdout);
             const int rc2Next = runPass2();
             if (rc2Next != 0) {
                 e1 = priorE1; e2 = priorE2; out1 = priorOut1; out2 = priorOut2; rc2 = priorRc2;
-                std::printf("twobody: coordination round %d stopped: P2 pass did not complete\\n", round);
+                std::printf("twobody: coordination round %d stopped: P2 pass did not complete\n", round);
                 break;
             }
             rc2 = rc2Next;
             out2 = g_outcome;
             loadPass2();
-            std::printf("twobody: coordination round %d result — P1 edges=%zu, P2 edges=%zu\\n",
+            std::printf("twobody: coordination round %d result - P1 edges=%zu, P2 edges=%zu\n",
                         round, e1.size(), e2.size());
             std::fflush(stdout);
             if (sameEdges(e1, priorE1) && sameEdges(e2, priorE2)) {
-                std::printf("twobody: coordination converged after %d round(s)\\n", round);
+                std::printf("twobody: coordination converged after %d round(s)\n", round);
                 break;
             }
         }

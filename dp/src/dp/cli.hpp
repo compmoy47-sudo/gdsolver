@@ -13321,7 +13321,7 @@ inline int cliMain(int argc, char** argv) {
             }
             if (!committed) {
                 e1 = priorE1; e2 = priorE2; out1 = priorOut1; out2 = priorOut2; rc2 = priorRc2;
-                std::printf("twobody: coordination round %d stopped: could not atomically commit the plan pair\\n", round);
+                std::printf("twobody: coordination round %d stopped: could not safely commit or restore the plan pair\\n", round);
                 break;
             }
 

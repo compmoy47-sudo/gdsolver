@@ -57,7 +57,7 @@ jobs:
       - name: Test two-player trace schedule conversion
         shell: bash
         run: |
-          cmake -S . -B build-trace-test -G Ninja -DCMAKE_BUILD_TYPE=Release -DGDSOLVER_BUILD_DP=OFF -DGDSOLVER_BUILD_MOD=OFF
+          cmake -S . -B build-trace-test -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=clang++ -DGDSOLVER_BUILD_DP=OFF -DGDSOLVER_BUILD_MOD=OFF
           cmake --build build-trace-test --target twoplayertracetest --config Release
           ctest --test-dir build-trace-test --output-on-failure
 

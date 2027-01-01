@@ -33,7 +33,7 @@ plans in the game and reading the per-tick dump; the calibration rigs in `data/r
   
   This is **coordinate descent, not a joint exhaustive search**. It can settle on a locally consistent pair of routes, oscillate, or miss a solution
   that requires exploring both players' alternative inputs together. The frontier and memory limits still apply. The merged plan is still only a
-  candidate: the game replay/repair loop is the verifier and re-anchors on the game's actual row when it dies.
+  candidate: the game replay/repair loop is the verifier and re-anchors on the game's actual row when it dies. The coordination orchestration has compile coverage only so far; it still needs the project's live-game replay and cold-regression checks on dual test levels before it can be treated as validated.
 * **The section solver never runs on one.** It plans one body's button against a world it cannot give a second body, so a two-player level is not offered to it
   (the cfg and the autorun commands are refused for the level, and the loop's own firing is skipped); the loop alone plans the level.
 * **A fixup names the second body's button.** The loop records where the model and the game part ways as a fixup keyed on the step's input. On a

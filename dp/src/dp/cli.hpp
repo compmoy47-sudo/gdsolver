@@ -1,4 +1,5 @@
 #pragma once
+#include "dp/two_player_trace.hpp"
 #include "dp/tickrate.hpp"
 #include <cstdarg>
 // leveldp -- exact-representative layered reachability solver (cube + ship).
@@ -12860,46 +12861,7 @@ inline int cliMain(int argc, char** argv) {
     // Read a traced body's per-tick button level as the other body's ghost schedule.
     // The trace carries the anchor's held state and every tick between sparse plan edges.
     auto writeTraceGhost = [](const std::string& tracePath, const std::string& ghostPath) {
-        std::ifstream tf(tracePath);
-        if (!tf) return false;
-        std::string hd;
-        if (!std::getline(tf, hd)) return false;
-        int actCol = -1;
-        {
-            std::stringstream hs(hd);
-            std::string name;
-            int col = 0;
-            while (std::getline(hs, name, ',')) {
-                if (!name.empty() && name.back() == '\r') name.pop_back();
-                if (name == "act") actCol = col;
-                ++col;
-            }
-        }
-        if (actCol < 0) return false;
-        std::ofstream gf(ghostPath, std::ios::trunc);
-        if (!gf) return false;
-        std::string ln;
-        long long previousT = -1;
-        int previousLevel = 0;
-        size_t rows = 0;
-        while (std::getline(tf, ln)) {
-            std::vector<std::string> cells;
-            std::stringstream row(ln);
-            std::string cell;
-            while (std::getline(row, cell, ',')) cells.push_back(cell);
-            if (cells.empty() || (size_t)actCol >= cells.size()) continue;
-            const long long tick = std::atoll(cells[0].c_str());
-            const int level = std::atoi(cells[(size_t)actCol].c_str()) > 0 ? 1 : 0;
-            if (previousT >= 0 && tick > previousT + 1) {
-                for (long long fill = previousT + 1; fill < tick; ++fill)
-                    gf << fill << ',' << previousLevel << "\n";
-            }
-            gf << tick << ',' << level << "\n";
-            previousT = tick;
-            previousLevel = level;
-            ++rows;
-        }
-        return rows > 0 && (bool)gf;
+        return writeTraceGhostLevels(tracePath, ghostPath);
     };
     loadPass1();
     long long inputGridSw = 1;

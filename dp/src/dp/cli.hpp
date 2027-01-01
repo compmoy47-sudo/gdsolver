@@ -13271,21 +13271,57 @@ inline int cliMain(int argc, char** argv) {
                 break;
             }
             const SearchOutcome roundOut2 = g_outcome;
+            auto outcomeWorse = [](const SearchOutcome& candidate, const SearchOutcome& current) {
+                return candidate.verdict < current.verdict
+                       || (candidate.verdict == current.verdict && candidate.deepT >= 0
+                           && (current.deepT < 0 || candidate.deepT < current.deepT));
+            };
+            if (outcomeWorse(roundOut1, priorOut1) || outcomeWorse(roundOut2, priorOut2)) {
+                std::printf("twobody: coordination round %d rejected: one body would regress\\n", round);
+                e1 = priorE1; e2 = priorE2; out1 = priorOut1; out2 = priorOut2; rc2 = priorRc2;
+                std::remove(coordOut1.c_str()); std::remove(coordTrace1.c_str());
+                std::remove(coordOut2.c_str()); std::remove(coordTrace2.c_str());
+                break;
+            }
 
-            // Both candidates and traces are now available. Commit them together to the paths
-            // the existing merge code reads; the per-round temporary paths remain isolated above.
-            const bool committed =
-                copyOptionalPlan(coordOut1, outPath) &&
-                copyFile(coordTrace1, outPath + ".trace.csv") &&
-                copyOptionalPlan(coordOut2, outPath + ".b2") &&
-                copyFile(coordTrace2, outPath + ".b2.trace.csv");
-            std::remove(coordOut1.c_str()); std::remove(coordTrace1.c_str());
-            std::remove(coordOut2.c_str()); std::remove(coordTrace2.c_str());
-            std::remove((outPath + ".coord.commit.trace").c_str());
-            std::remove((outPath + ".coord.commit.trace2").c_str());
+            // Stage every new file before replacing the current pair. Keep backups so even
+            // an I/O failure during the commit cannot leave a plan paired with the wrong trace.
+            const std::string stageP1 = coordOut1 + ".stage.plan";
+            const std::string stageT1 = coordOut1 + ".stage.trace";
+            const std::string stageP2 = coordOut2 + ".stage.plan";
+            const std::string stageT2 = coordOut2 + ".stage.trace";
+            const std::string backupP1 = coordOut1 + ".backup.plan";
+            const std::string backupT1 = coordOut1 + ".backup.trace";
+            const std::string backupP2 = coordOut2 + ".backup.plan";
+            const std::string backupT2 = coordOut2 + ".backup.trace";
+            const bool staged =
+                copyOptionalPlan(coordOut1, stageP1) && copyFile(coordTrace1, stageT1) &&
+                copyOptionalPlan(coordOut2, stageP2) && copyFile(coordTrace2, stageT2);
+            const bool backedUp =
+                copyOptionalPlan(outPath, backupP1) && copyFile(outPath + ".trace.csv", backupT1) &&
+                copyOptionalPlan(outPath + ".b2", backupP2) && copyFile(outPath + ".b2.trace.csv", backupT2);
+            bool committed = false;
+            if (staged && backedUp) {
+                committed =
+                    copyOptionalPlan(stageP1, outPath) &&
+                    copyFile(stageT1, outPath + ".trace.csv") &&
+                    copyOptionalPlan(stageP2, outPath + ".b2") &&
+                    copyFile(stageT2, outPath + ".b2.trace.csv");
+            }
+            if (!committed && backedUp) {
+                copyOptionalPlan(backupP1, outPath);
+                copyFile(backupT1, outPath + ".trace.csv");
+                copyOptionalPlan(backupP2, outPath + ".b2");
+                copyFile(backupT2, outPath + ".b2.trace.csv");
+            }
+            for (const std::string& path : {coordOut1, coordTrace1, coordOut2, coordTrace2,
+                                             stageP1, stageT1, stageP2, stageT2,
+                                             backupP1, backupT1, backupP2, backupT2}) {
+                std::remove(path.c_str());
+            }
             if (!committed) {
                 e1 = priorE1; e2 = priorE2; out1 = priorOut1; out2 = priorOut2; rc2 = priorRc2;
-                std::printf("twobody: coordination round %d stopped: could not commit both traces\\n", round);
+                std::printf("twobody: coordination round %d stopped: could not atomically commit the plan pair\\n", round);
                 break;
             }
 

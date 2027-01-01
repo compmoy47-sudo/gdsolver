@@ -29,7 +29,7 @@ plans in the game and reading the per-tick dump; the calibration rigs in `data/r
   player 2 against player 1's trace and merges their button levels. If player 2's plan contains input edges, it performs up to two more rounds:
   player 2's per-tick `act` trace is supplied as player 1's ghost schedule, player 1 is searched again, and player 2 is re-searched against the new
   player 1 trace. The rounds stop early when both sparse edge schedules are unchanged. This lets each pass account for the other body's known input
-  schedule, including modeled button-triggered effects, without multiplying both full reachable frontiers in one DP.
+  schedule, including modeled button-triggered effects, without multiplying both full reachable frontiers in one DP. These extra rounds apply when both bodies already exist at the call's anchor. A body born later from a Dual portal still follows the existing birth-specific second-body pass.
   
   This is **coordinate descent, not a joint exhaustive search**. It can settle on a locally consistent pair of routes, oscillate, or miss a solution
   that requires exploring both players' alternative inputs together. The frontier and memory limits still apply. The merged plan is still only a

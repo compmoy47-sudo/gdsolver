@@ -25,14 +25,15 @@ plans in the game and reading the per-tick dump; the calibration rigs in `data/r
   wave reads its own previous button (`--p2held`); the pass in which its solo portal ends the dual reaches no pad or ring after that portal (`--p2soloafter`);
   and a cube on the dual band's ceiling takes a gravity portal as the game does (`--dualbandportal`, below). The trigger-engine tick steps a two-player level
   on its own rules, and the table below says what was measured.
-* **The search plans each body against the other's plan, one after the other.** A search call on such a level searches the first body against a ghost that
-  holds nothing (a second body stepped with its plan, whose death ends nothing), then the second body, swapped into the first slot, against the first's plan
-  (the first body's per-tick buttons are the ghost's levels), and merges the two into one mask plan; the outcome is the worse of the two. This is not a
-  joint search: two bodies' reachable sets multiply (about 50 each on a cube stretch, 10^3 to 10^5 on the rest of the level it was measured on), and the two
-  share nothing but the clock where a level has no triggers (the speed portals count). The game verifies the merged plan as it does any, and the ladder
-  re-anchors on the game's row (with the second body's x offset and button) where it dies. What this cannot do: a level where one body's route changes the
-  other's (a trigger that only one body can reach and that opens the other's way) -- the ghost holds nothing, so the other body is solved against a world the
-  first has not changed.
+* **The search coordinates the two bodies with bounded best-response rounds.** It first searches player 1 against an idle ghost, then searches
+  player 2 against player 1's trace and merges their button levels. If player 2's plan contains input edges, it performs up to two more rounds:
+  player 2's per-tick `act` trace is supplied as player 1's ghost schedule, player 1 is searched again, and player 2 is re-searched against the new
+  player 1 trace. The rounds stop early when both sparse edge schedules are unchanged. This lets each pass account for the other body's known input
+  schedule, including modeled button-triggered effects, without multiplying both full reachable frontiers in one DP. These extra rounds apply when both bodies already exist at the call's anchor. A body born later from a Dual portal still follows the existing birth-specific second-body pass.
+  
+  This is **coordinate descent, not a joint exhaustive search**. It can settle on a locally consistent pair of routes, oscillate, or miss a solution
+  that requires exploring both players' alternative inputs together. The frontier and memory limits still apply. The merged plan is still only a
+  candidate: the game replay/repair loop is the verifier and re-anchors on the game's actual row when it dies. The coordination orchestration has compile coverage only so far; it still needs the project's live-game replay and cold-regression checks on dual test levels before it can be treated as validated.
 * **The section solver never runs on one.** It plans one body's button against a world it cannot give a second body, so a two-player level is not offered to it
   (the cfg and the autorun commands are refused for the level, and the loop's own firing is skipped); the loop alone plans the level.
 * **A fixup names the second body's button.** The loop records where the model and the game part ways as a fixup keyed on the step's input. On a
@@ -79,9 +80,10 @@ plans in the game and reading the per-tick dump; the calibration rigs in `data/r
 
 ## What is supported
 
-Two-player levels are supported, as an experimental feature, where each player drives their own body: both bodies run, or one only follows. A level where one body's press is used as a trigger at any moment
-(flipping walls or doors, a "switch" role) is not solved yet: the parity and the timing of several presses have to come out right together, and the search does not get that far
-(the model itself agrees with the game on such a level). cfg `dpswitch` and dp `--p2switch` stay as the tool for that attempt, off by default.
+Two-player levels remain experimental. The coordinated passes improve cases where each body's route can be planned against the other body's
+known schedule, but they do not prove that the pair is jointly reachable. A level where one body's press schedule changes the other's route
+(flipping walls or doors, a "switch" role) can still require a simultaneous schedule search; cfg `dpswitch` and dp `--p2switch` remain a
+specialized, opt-in tool for that case.
 
 ## What was measured
 

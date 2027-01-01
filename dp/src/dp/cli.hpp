@@ -1,4 +1,5 @@
 #pragma once
+#include "dp/two_player_trace.hpp"
 #include "dp/tickrate.hpp"
 #include <cstdarg>
 // leveldp -- exact-representative layered reachability solver (cube + ship).
@@ -12857,6 +12858,11 @@ inline int cliMain(int argc, char** argv) {
             }
         }
     };
+    // Read a traced body's per-tick button level as the other body's ghost schedule.
+    // The trace carries the anchor's held state and every tick between sparse plan edges.
+    auto writeTraceGhost = [](const std::string& tracePath, const std::string& ghostPath) {
+        return writeTraceGhostLevels(tracePath, ghostPath);
+    };
     loadPass1();
     long long inputGridSw = 1;
     for (int i = 0; i + 1 < argc; ++i)
@@ -13110,13 +13116,192 @@ inline int cliMain(int argc, char** argv) {
     for (std::string& s : a2) p2.push_back(s.data());
     std::printf("twobody: the second player's pass (the first body's plan has %zu edges)\n", e1.size());
     std::fflush(stdout);
-    const int rc2 = cliMainBody((int)p2.size(), p2.data());
+    auto runPass2 = [&]() -> int {
+        return cliMainBody((int)p2.size(), p2.data());
+    };
+    std::printf("twobody: the second player's pass (the first body's plan has %zu edges)\n", e1.size());
+    std::fflush(stdout);
+    int rc2 = runPass2();
     std::vector<std::pair<long long, int>> e2;   // the second body's levels (the plan file holds them as bit 1)
-    {
+    auto loadPass2 = [&]() {
+        e2.clear();
         std::vector<std::pair<long long, int>> raw;
         if (readEdges(outPath + ".b2", raw))
             for (const auto& e : raw) e2.emplace_back(e.first, (e.second >> 1) & 1);
+    };
+    loadPass2();
+    SearchOutcome out2 = g_outcome;
+
+    // Coordinate the two plans instead of leaving P1 permanently planned against an idle P2.
+    // Each bounded round solves P1 against P2's last trace, then P2 against the new P1 trace.
+    // This is a best-response approximation, NOT a joint exhaustive search or proof of reachability.
+    if (!swOn && rc2 == 0 && !e2.empty()) {
+        auto sameEdges = [](const std::vector<std::pair<long long, int>>& a,
+                            const std::vector<std::pair<long long, int>>& b) {
+            if (a.size() != b.size()) return false;
+            for (size_t i = 0; i < a.size(); ++i)
+                if (a[i] != b[i]) return false;
+            return true;
+        };
+        auto copyFile = [](const std::string& from, const std::string& to) {
+            std::ifstream in(from, std::ios::binary);
+            if (!in) return false;
+            std::ofstream out(to, std::ios::binary | std::ios::trunc);
+            if (!out) return false;
+            out << in.rdbuf();
+            return (bool)out;
+        };
+        auto copyOptionalPlan = [&](const std::string& from, const std::string& to) {
+            std::ifstream probe(from, std::ios::binary);
+            if (!probe) { std::remove(to.c_str()); return true; }
+            probe.close();
+            return copyFile(from, to);
+        };
+        const std::string ghost2Path = outPath + ".ghost2";
+        for (int round = 1; round <= 2; ++round) {
+            if (!writeTraceGhost(outPath + ".b2.trace.csv", ghost2Path)) {
+                std::printf("twobody: coordination round %d skipped: cannot read P2 trace\\n", round);
+                break;
+            }
+            const auto priorE1 = e1;
+            const auto priorE2 = e2;
+            const SearchOutcome priorOut1 = out1;
+            const SearchOutcome priorOut2 = out2;
+            const int priorRc2 = rc2;
+            const std::string coordOut1 = outPath + ".coord" + std::to_string(round);
+            const std::string coordOut2 = coordOut1 + ".b2";
+
+            // Run P1 into a private output path. A failed coordination attempt must not
+            // overwrite the already-merged candidate or its trace.
+            std::vector<std::string> a1;
+            for (int i = 0; i < argc; ++i) {
+                if ((!std::strcmp(argv[i], "--ghostlevels") ||
+                     !std::strcmp(argv[i], "--out") ||
+                     !std::strcmp(argv[i], "--bands")) && i + 1 < argc) {
+                    ++i;
+                    continue;
+                }
+                a1.emplace_back(argv[i]);
+            }
+            a1.push_back("--out");
+            a1.push_back(coordOut1);
+            a1.push_back("--ghostlevels");
+            a1.push_back(ghost2Path);
+            std::vector<char*> p1;
+            for (std::string& s : a1) p1.push_back(s.data());
+            std::printf("twobody: coordination round %d/2 - P1 against P2's latest plan\\n", round);
+            std::fflush(stdout);
+            const int rc1Next = cliMainBody((int)p1.size(), p1.data());
+            const std::string coordTrace1 = coordOut1 + ".trace.csv";
+            if (rc1Next != 0 || !g_twoBodyCall || !writeTraceGhost(coordTrace1, ghostPath)) {
+                e1 = priorE1; e2 = priorE2; out1 = priorOut1; out2 = priorOut2; rc2 = priorRc2;
+                std::printf("twobody: coordination round %d stopped: P1 pass or trace failed\\n", round);
+                std::remove(coordOut1.c_str());
+                std::remove(coordTrace1.c_str());
+                break;
+            }
+            const SearchOutcome roundOut1 = g_outcome;
+
+            // Re-solve P2 against P1's candidate trace, also in a private output path.
+            std::vector<std::string> a2Round = a2;
+            bool outReplaced = false;
+            for (size_t i = 0; i + 1 < a2Round.size(); ++i) {
+                if (a2Round[i] == "--out") {
+                    a2Round[i + 1] = coordOut2;
+                    outReplaced = true;
+                    break;
+                }
+            }
+            if (!outReplaced) {
+                a2Round.push_back("--out");
+                a2Round.push_back(coordOut2);
+            }
+            std::vector<char*> p2Round;
+            for (std::string& s : a2Round) p2Round.push_back(s.data());
+            std::printf("twobody: coordination round %d/2 - re-solving P2\\n", round);
+            std::fflush(stdout);
+            const int rc2Next = cliMainBody((int)p2Round.size(), p2Round.data());
+            const std::string coordTrace2 = coordOut2 + ".trace.csv";
+            if (rc2Next != 0 || !copyFile(coordTrace1, outPath + ".coord.commit.trace") ||
+                !copyFile(coordTrace2, outPath + ".coord.commit.trace2")) {
+                e1 = priorE1; e2 = priorE2; out1 = priorOut1; out2 = priorOut2; rc2 = priorRc2;
+                std::printf("twobody: coordination round %d stopped: P2 pass or trace failed\\n", round);
+                std::remove(coordOut1.c_str()); std::remove(coordTrace1.c_str());
+                std::remove(coordOut2.c_str()); std::remove(coordTrace2.c_str());
+                std::remove((outPath + ".coord.commit.trace").c_str());
+                std::remove((outPath + ".coord.commit.trace2").c_str());
+                break;
+            }
+            const SearchOutcome roundOut2 = g_outcome;
+            auto outcomeWorse = [](const SearchOutcome& candidate, const SearchOutcome& current) {
+                return candidate.verdict < current.verdict
+                       || (candidate.verdict == current.verdict && candidate.deepT >= 0
+                           && (current.deepT < 0 || candidate.deepT < current.deepT));
+            };
+            if (outcomeWorse(roundOut1, priorOut1) || outcomeWorse(roundOut2, priorOut2)) {
+                std::printf("twobody: coordination round %d rejected: one body would regress\\n", round);
+                e1 = priorE1; e2 = priorE2; out1 = priorOut1; out2 = priorOut2; rc2 = priorRc2;
+                std::remove(coordOut1.c_str()); std::remove(coordTrace1.c_str());
+                std::remove(coordOut2.c_str()); std::remove(coordTrace2.c_str());
+                break;
+            }
+
+            // Stage every new file before replacing the current pair. Keep backups so even
+            // an I/O failure during the commit cannot leave a plan paired with the wrong trace.
+            const std::string stageP1 = coordOut1 + ".stage.plan";
+            const std::string stageT1 = coordOut1 + ".stage.trace";
+            const std::string stageP2 = coordOut2 + ".stage.plan";
+            const std::string stageT2 = coordOut2 + ".stage.trace";
+            const std::string backupP1 = coordOut1 + ".backup.plan";
+            const std::string backupT1 = coordOut1 + ".backup.trace";
+            const std::string backupP2 = coordOut2 + ".backup.plan";
+            const std::string backupT2 = coordOut2 + ".backup.trace";
+            const bool staged =
+                copyOptionalPlan(coordOut1, stageP1) && copyFile(coordTrace1, stageT1) &&
+                copyOptionalPlan(coordOut2, stageP2) && copyFile(coordTrace2, stageT2);
+            const bool backedUp =
+                copyOptionalPlan(outPath, backupP1) && copyFile(outPath + ".trace.csv", backupT1) &&
+                copyOptionalPlan(outPath + ".b2", backupP2) && copyFile(outPath + ".b2.trace.csv", backupT2);
+            bool committed = false;
+            if (staged && backedUp) {
+                committed =
+                    copyOptionalPlan(stageP1, outPath) &&
+                    copyFile(stageT1, outPath + ".trace.csv") &&
+                    copyOptionalPlan(stageP2, outPath + ".b2") &&
+                    copyFile(stageT2, outPath + ".b2.trace.csv");
+            }
+            if (!committed && backedUp) {
+                copyOptionalPlan(backupP1, outPath);
+                copyFile(backupT1, outPath + ".trace.csv");
+                copyOptionalPlan(backupP2, outPath + ".b2");
+                copyFile(backupT2, outPath + ".b2.trace.csv");
+            }
+            for (const std::string& path : {coordOut1, coordTrace1, coordOut2, coordTrace2,
+                                             stageP1, stageT1, stageP2, stageT2,
+                                             backupP1, backupT1, backupP2, backupT2}) {
+                std::remove(path.c_str());
+            }
+            if (!committed) {
+                e1 = priorE1; e2 = priorE2; out1 = priorOut1; out2 = priorOut2; rc2 = priorRc2;
+                std::printf("twobody: coordination round %d stopped: could not safely commit or restore the plan pair\\n", round);
+                break;
+            }
+
+            out1 = roundOut1;
+            out2 = roundOut2;
+            rc2 = rc2Next;
+            loadPass1();
+            loadPass2();
+            std::printf("twobody: coordination round %d result - P1 edges=%zu, P2 edges=%zu\\n",
+                        round, e1.size(), e2.size());
+            std::fflush(stdout);
+            if (sameEdges(e1, priorE1) && sameEdges(e2, priorE2)) {
+                std::printf("twobody: coordination converged after %d round(s)\\n", round);
+                break;
+            }
+        }
     }
+
     // merge
     struct Ev { long long t; int bit; int lvl; };
     std::vector<Ev> ev;
@@ -13137,7 +13322,7 @@ inline int cliMain(int argc, char** argv) {
     std::remove((outPath + ".b2").c_str());
     std::remove((outPath + ".b2.trace.csv").c_str());
     // the worse of the two searches' outcomes
-    const SearchOutcome out2 = g_outcome;
+    g_outcome = out2;  // restore the last complete P2 result after any failed temporary pass
     const bool firstWorse = out1.verdict < out2.verdict
                             || (out1.verdict == out2.verdict && out1.deepT >= 0 && (out2.deepT < 0 || out1.deepT < out2.deepT));
     if (rc2 == 0 && firstWorse) g_outcome = out1;

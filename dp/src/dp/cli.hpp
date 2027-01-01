@@ -12857,6 +12857,50 @@ inline int cliMain(int argc, char** argv) {
             }
         }
     };
+    // Read a traced body's per-tick button level as the other body's ghost schedule.
+    // The trace carries the anchor's held state and every tick between sparse plan edges.
+    auto writeTraceGhost = [](const std::string& tracePath, const std::string& ghostPath) {
+        std::ifstream tf(tracePath);
+        if (!tf) return false;
+        std::string hd;
+        if (!std::getline(tf, hd)) return false;
+        int actCol = -1;
+        {
+            std::stringstream hs(hd);
+            std::string name;
+            int col = 0;
+            while (std::getline(hs, name, ',')) {
+                if (!name.empty() && name.back() == '\r') name.pop_back();
+                if (name == "act") actCol = col;
+                ++col;
+            }
+        }
+        if (actCol < 0) return false;
+        std::ofstream gf(ghostPath, std::ios::trunc);
+        if (!gf) return false;
+        std::string ln;
+        long long previousT = -1;
+        int previousLevel = 0;
+        size_t rows = 0;
+        while (std::getline(tf, ln)) {
+            std::vector<std::string> cells;
+            std::stringstream row(ln);
+            std::string cell;
+            while (std::getline(row, cell, ',')) cells.push_back(cell);
+            if (cells.empty() || (size_t)actCol >= cells.size()) continue;
+            const long long tick = std::atoll(cells[0].c_str());
+            const int level = std::atoi(cells[(size_t)actCol].c_str()) > 0 ? 1 : 0;
+            if (previousT >= 0 && tick > previousT + 1) {
+                for (long long fill = previousT + 1; fill < tick; ++fill)
+                    gf << fill << ',' << previousLevel << "\n";
+            }
+            gf << tick << ',' << level << "\n";
+            previousT = tick;
+            previousLevel = level;
+            ++rows;
+        }
+        return rows > 0 && (bool)gf;
+    };
     loadPass1();
     long long inputGridSw = 1;
     for (int i = 0; i + 1 < argc; ++i)
@@ -13110,13 +13154,86 @@ inline int cliMain(int argc, char** argv) {
     for (std::string& s : a2) p2.push_back(s.data());
     std::printf("twobody: the second player's pass (the first body's plan has %zu edges)\n", e1.size());
     std::fflush(stdout);
-    const int rc2 = cliMainBody((int)p2.size(), p2.data());
+    auto runPass2 = [&]() -> int {
+        return cliMainBody((int)p2.size(), p2.data());
+    };
+    std::printf("twobody: the second player's pass (the first body's plan has %zu edges)\\n", e1.size());
+    std::fflush(stdout);
+    int rc2 = runPass2();
     std::vector<std::pair<long long, int>> e2;   // the second body's levels (the plan file holds them as bit 1)
-    {
+    auto loadPass2 = [&]() {
+        e2.clear();
         std::vector<std::pair<long long, int>> raw;
         if (readEdges(outPath + ".b2", raw))
             for (const auto& e : raw) e2.emplace_back(e.first, (e.second >> 1) & 1);
+    };
+    loadPass2();
+    SearchOutcome out2 = g_outcome;
+
+    // Coordinate the two plans instead of leaving P1 permanently planned against an idle P2.
+    // Each bounded round solves P1 against P2's last trace, then P2 against the new P1 trace.
+    // This is a best-response approximation, NOT a joint exhaustive search or proof of reachability.
+    if (!swOn && rc2 == 0) {
+        auto sameEdges = [](const std::vector<std::pair<long long, int>>& a,
+                            const std::vector<std::pair<long long, int>>& b) {
+            if (a.size() != b.size()) return false;
+            for (size_t i = 0; i < a.size(); ++i)
+                if (a[i] != b[i]) return false;
+            return true;
+        };
+        const std::string ghost2Path = outPath + ".ghost2";
+        for (int round = 1; round <= 2; ++round) {
+            if (!writeTraceGhost(outPath + ".b2.trace.csv", ghost2Path)) {
+                std::printf("twobody: coordination round %d skipped: cannot read P2 trace\\n", round);
+                break;
+            }
+            const auto priorE1 = e1;
+            const auto priorE2 = e2;
+            const SearchOutcome priorOut1 = out1;
+            const SearchOutcome priorOut2 = out2;
+            const int priorRc2 = rc2;
+
+            std::vector<std::string> a1;
+            for (int i = 0; i < argc; ++i) {
+                if (!std::strcmp(argv[i], "--ghostlevels") && i + 1 < argc) { ++i; continue; }
+                a1.emplace_back(argv[i]);
+            }
+            a1.push_back("--ghostlevels");
+            a1.push_back(ghost2Path);
+            std::vector<char*> p1;
+            for (std::string& s : a1) p1.push_back(s.data());
+            std::printf("twobody: coordination round %d/2 — P1 against P2's latest plan\\n", round);
+            std::fflush(stdout);
+            const int rc1Next = cliMainBody((int)p1.size(), p1.data());
+            if (rc1Next != 0 || !g_twoBodyCall) {
+                e1 = priorE1; e2 = priorE2; out1 = priorOut1; out2 = priorOut2; rc2 = priorRc2;
+                std::printf("twobody: coordination round %d stopped: P1 pass did not complete\\n", round);
+                break;
+            }
+            out1 = g_outcome;
+            loadPass1();
+
+            std::printf("twobody: coordination round %d/2 — re-solving P2\\n", round);
+            std::fflush(stdout);
+            const int rc2Next = runPass2();
+            if (rc2Next != 0) {
+                e1 = priorE1; e2 = priorE2; out1 = priorOut1; out2 = priorOut2; rc2 = priorRc2;
+                std::printf("twobody: coordination round %d stopped: P2 pass did not complete\\n", round);
+                break;
+            }
+            rc2 = rc2Next;
+            out2 = g_outcome;
+            loadPass2();
+            std::printf("twobody: coordination round %d result — P1 edges=%zu, P2 edges=%zu\\n",
+                        round, e1.size(), e2.size());
+            std::fflush(stdout);
+            if (sameEdges(e1, priorE1) && sameEdges(e2, priorE2)) {
+                std::printf("twobody: coordination converged after %d round(s)\\n", round);
+                break;
+            }
+        }
     }
+
     // merge
     struct Ev { long long t; int bit; int lvl; };
     std::vector<Ev> ev;

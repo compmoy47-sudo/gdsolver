@@ -51,7 +51,8 @@ jobs:
           target: ${{ matrix.target }}
           sdk: given
           bindings-ref: d14587bf6c08b9114b5605ec6a3c42cc16b02de6   # the upstream bindings commit the measured candidate was built with (2026-11-25)
-          configure-args: -DGDSOLVER_BUILD_DP=OFF
+# Build Codegen from this pinned bindings checkout; the moving prebuilt Codegen asset can emit headers absent from this SDK.
+          configure-args: -DGDSOLVER_BUILD_DP=OFF -DSKIP_BUILDING_CODEGEN=OFF
 
   package:
     name: Package (Windows + Android in one .geode)
